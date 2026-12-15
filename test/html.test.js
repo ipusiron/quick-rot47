@@ -67,3 +67,53 @@ test('script order: dictionary, core and store before the UI', () => {
   assert.deepEqual(order, ['i18n.js', 'rot-core.js', 'main.js']);
   assert.deepEqual(jsFiles.map(([f]) => f).sort(), [...order].sort(), 'every script is loaded');
 });
+
+test('editing manual input clears stale output, counts and delayed copy selection', async () => {
+  const elements = new Map();
+  const get = id => {
+    if (!elements.has(id)) elements.set(id, {
+      value: '', textContent: '', addEventListener(type, fn) { this[type] = fn; },
+      append() {}, setAttribute() {}, replaceChildren() {}, focus() { this.focused = true; }, select() {}
+    });
+    return elements.get(id);
+  };
+  const document = {
+    addEventListener(type, fn) { if (type === 'DOMContentLoaded') fn(); },
+    getElementById: get, createElement: () => get(Symbol()),
+    querySelectorAll: s => s.includes('method') ? [{ ...get('method'), value: 'rot47', checked: true }] : []
+  };
+  const jobs = [];
+  const clipboard = { writeText: () => new Promise((resolve, reject) => jobs.push({ resolve, reject })) };
+  require('node:vm').runInNewContext(jsFiles.find(([name]) => name === 'main.js')[1], {
+    document, navigator: { clipboard }, RotCore: require('../js/rot-core.js'),
+    I18n: { init() {}, t: key => key }, clearTimeout() {}, setTimeout() {}
+  });
+  const input = get('input-text');
+  const output = get('output-text');
+  input.value = 'ABCＡ';
+  get('convert-button').click();
+  assert.ok(output.value);
+  const pending = get('copy-button').click();
+  input.value = 'New';
+  input.input();
+  jobs[0].reject();
+  await pending;
+  assert.equal(output.value, '');
+  assert.equal(get('stats').textContent, '');
+  assert.ok(get('fullwidth-note').hidden);
+  assert.ok(!output.focused);
+  assert.equal(get('status').textContent, '');
+  get('set-input-button').click();
+  assert.equal(input.value, 'New');
+  get('live-convert').checked = true;
+  input.input();
+  assert.ok(output.value);
+  const first = get('copy-button').click();
+  const second = get('copy-button').click();
+  jobs[2].resolve();
+  await second;
+  jobs[1].reject();
+  await first;
+  assert.equal(get('status').textContent, 'status.copied');
+  assert.ok(!output.focused);
+});
