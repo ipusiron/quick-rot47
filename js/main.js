@@ -16,6 +16,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const PREVIEW_LENGTH = 160;
   const DETECT_SHOWN = 5;
   let statusTimer = null;       // one timer, so a new message is never cleared by an older one
+  let copyRequest = 0;
   let statusMessage = null;     // { key, values } of the message on screen, to translate it again
   let converted = null;         // { text, method, n } of the last conversion; the counts describe it
   let lastShift = RotCore.normalizeShift(shiftInput.value);    // the ROT-N shift in use (1 to 25)
@@ -98,6 +99,8 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function convert() {
+    copyRequest++;
+    showStatus(null);
     converted = { text: input.value, method: method(), n: shift() };
     output.value = RotCore.convert(converted.text, converted.method, converted.n);
     renderStats();
@@ -115,6 +118,13 @@ document.addEventListener('DOMContentLoaded', () => {
   $('convert-button').addEventListener('click', convert);
   input.addEventListener('input', () => {
     if (live.checked) convert();
+    else {
+      copyRequest++;
+      showStatus(null);
+      converted = null;
+      output.value = '';
+      renderStats();
+    }
     inputChanged();
   });
   live.addEventListener('change', () => {
@@ -131,11 +141,14 @@ document.addEventListener('DOMContentLoaded', () => {
   }));
 
   $('copy-button').addEventListener('click', async () => {
+    const request = ++copyRequest;
     if (!output.value) return showStatus('status.nothing');
+    showStatus(null);
     try {
       await navigator.clipboard.writeText(output.value);
-      showStatus('status.copied');
+      if (request === copyRequest) showStatus('status.copied');
     } catch (e) {
+      if (request !== copyRequest) return;
       // No clipboard access (for example an insecure context): select the text for a manual copy
       output.focus();
       output.select();
